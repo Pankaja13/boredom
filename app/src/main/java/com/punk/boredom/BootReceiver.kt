@@ -11,7 +11,7 @@ class BootReceiver: BroadcastReceiver() {
     private val TAG = "BootReceiver"
 
     override fun onReceive(context: Context, _intent: Intent) {
-        Log.i(TAG, "onReceive: intent ${_intent.action}")
+        Log.i(TAG, "onReceiveSpecial: intent ${_intent.action}")
         if (_intent.action == "android.intent.action.BOOT_COMPLETED") {
             Log.i(TAG, "onReceive: Setting boredom Alarm")
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
