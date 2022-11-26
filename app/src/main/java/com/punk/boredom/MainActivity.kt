@@ -1,44 +1,35 @@
 package com.punk.boredom
 
-import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.AlarmManager.RTC_WAKEUP
 import android.app.PendingIntent
 import android.app.PendingIntent.FLAG_IMMUTABLE
-import android.app.usage.UsageStats
-import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
-import androidx.navigation.findNavController
-import androidx.navigation.ui.AppBarConfiguration
-import androidx.navigation.ui.navigateUp
-import androidx.navigation.ui.setupActionBarWithNavController
 import com.punk.boredom.databinding.ActivityMainBinding
-import java.util.*
 
 
 class MainActivity : AppCompatActivity() {
 
     private val TAG = "Main Activity"
     private lateinit var context: Context
-    private lateinit var appBarConfiguration: AppBarConfiguration
     private lateinit var binding: ActivityMainBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        context = this@MainActivity;
+        context = this@MainActivity
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         setSupportActionBar(binding.toolbar)
         Log.i(TAG, "onCreate: ")
-        createRepeatingCheck(context)
+        createRepeatingCheck()
+        UsageStats(context).getCurrentApplication()
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -57,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createRepeatingCheck(context: Context) {
+    private fun createRepeatingCheck() {
         Log.i(TAG, "createRepeatingCheck")
         val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(this, AlarmReceiver::class.java)

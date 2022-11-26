@@ -3,6 +3,7 @@ package com.punk.boredom
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 
 class Store(private val context: Context){
     private val TAG = "Store"
@@ -20,7 +21,11 @@ class Store(private val context: Context){
             } else {
                 if (applicationName != "") {
                     val timeSeconds = (SystemClock.elapsedRealtime() - prevMillis) / 1000
-                    Log.i(TAG, "$applicationName has been running for $timeSeconds")
+                    val builder = NotificationUtils(context).getNotificationBuilder()
+                    with(NotificationManagerCompat.from(context)) {
+                        builder.setContentText("$applicationName has been running for $timeSeconds")
+                        notify(System.currentTimeMillis().toInt(), builder.build())
+                    }
                 }
             }
             apply()

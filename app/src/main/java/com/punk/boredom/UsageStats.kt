@@ -3,12 +3,10 @@ package com.punk.boredom
 import android.app.usage.UsageStats
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
 import java.util.*
 
 class UsageStats(private val context: Context) {
-    private val TAG = "UsageStats"
 
     fun getCurrentApplication(): String {
         var currentApp = ""
@@ -27,6 +25,4 @@ class UsageStats(private val context: Context) {
         }
         return currentApp
     }
-
-
 }

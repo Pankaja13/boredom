@@ -1,40 +1,33 @@
 package com.punk.boredom
 
-import android.annotation.TargetApi
-import android.app.Activity
-import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Context.POWER_SERVICE
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
 import android.media.RingtoneManager
 import android.os.Build
-import android.os.SystemClock
-import android.util.Log
-import androidx.appcompat.app.AppCompatActivity
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class AlarmReceiver : BroadcastReceiver() {
 
-
-    private val TAG = "Receiver"
-
     override fun onReceive(context: Context, intent: Intent) {
-        Log.i(TAG, "onReceive: ")
-        val currentAppName = UsageStats(context).getCurrentApplication()
+        val powerManager = context.getSystemService(POWER_SERVICE) as PowerManager
+        var currentAppName = ""
+        if (powerManager.isInteractive) currentAppName = UsageStats(context).getCurrentApplication()
         Store(context).ping(currentAppName)
     }
 }
 
 class  NotificationUtils(base: Context) : ContextWrapper(base) {
 
-    val MYCHANNEL_ID = "App Alert Notification ID"
-    val MYCHANNEL_NAME = "App Alert Notification"
-
+    private val myChannelID = "App Alert Notification ID"
+    private val myChannelName = "App Alert Notification"
     private var manager: NotificationManager? = null
 
     init {
@@ -44,16 +37,14 @@ class  NotificationUtils(base: Context) : ContextWrapper(base) {
     }
 
     // Create channel for Android version 26+
-    @TargetApi(Build.VERSION_CODES.O)
     private fun createChannels() {
-        val channel = NotificationChannel(MYCHANNEL_ID, MYCHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
+        val channel = NotificationChannel(myChannelID, myChannelName, NotificationManager.IMPORTANCE_HIGH)
         channel.enableVibration(true)
-
         getManager().createNotificationChannel(channel)
     }
 
     // Get Manager
-    fun getManager() : NotificationManager {
+    private fun getManager() : NotificationManager {
         if (manager == null) manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return manager as NotificationManager
     }
@@ -62,10 +53,9 @@ class  NotificationUtils(base: Context) : ContextWrapper(base) {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntent = PendingIntent.getActivity(this, 0, intent, 0)
-        return NotificationCompat.Builder(applicationContext, MYCHANNEL_ID)
-            .setContentTitle("Alarm!")
-            .setContentText("Your AlarmManager is working.")
+        val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(applicationContext, myChannelID)
+            .setContentTitle("boredom")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setColor(Color.YELLOW)
             .setContentIntent(pendingIntent)
