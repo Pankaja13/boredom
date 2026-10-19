@@ -1,15 +1,26 @@
+# Android Studio and local editor state
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+
+# Gradle and Kotlin caches and generated build output
+.gradle/
+.kotlin/
+build/
+.externalNativeBuild/
+.cxx/
+# Keep gradle/wrapper/ versioned so fresh checkouts can build.
+
+# Machine-specific SDK configuration and signing material
 local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# Packaged apps, profiling output, and captures
+*.apk
+*.aab
+*.hprof
+/captures/
+
+# macOS metadata
+.DS_Store
