@@ -3,6 +3,16 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:context="com.punk.boredom.MainActivity">
     <item
+        android:id="@+id/action_test_notification"
+        android:orderInCategory="50"
+        android:title="@string/test_notification"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_notification_settings"
+        android:orderInCategory="75"
+        android:title="@string/notification_settings"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_settings"
         android:orderInCategory="100"
         android:title="@string/action_settings"

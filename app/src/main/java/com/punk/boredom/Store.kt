@@ -1,34 +1,242 @@
 package com.punk.boredom
 
 import android.content.Context
+import android.os.Build
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 
 class Store(private val context: Context){
     private val TAG = "Store"
+    private val sharedPref = context.getSharedPreferences("data", Context.MODE_PRIVATE)
 
     fun ping(applicationName: String) {
-        val sharedPref = context.getSharedPreferences("data", Context.MODE_PRIVATE)
-        val prevMillis = sharedPref.getLong("millis", 0L)
-        val lastAppName = sharedPref.getString("lastApp", "")
-        Log.i(TAG, "last value: $prevMillis - $applicationName")
-        with (sharedPref.edit()) {
-            if (lastAppName != applicationName) {
-                Log.i(TAG, "App Change - $applicationName")
-                putString("lastApp", applicationName)
-                putLong("millis", SystemClock.elapsedRealtime())
-            } else {
-                if (applicationName != "") {
-                    val timeSeconds = (SystemClock.elapsedRealtime() - prevMillis) / 1000
-                    val builder = NotificationUtils(context).getNotificationBuilder()
-                    with(NotificationManagerCompat.from(context)) {
-                        builder.setContentText("$applicationName has been running for $timeSeconds")
-                        notify(System.currentTimeMillis().toInt(), builder.build())
-                    }
-                }
-            }
-            apply()
+        if (!isMonitoringEnabled()) {
+            Log.i(TAG, "ping: monitoring disabled")
+            return
         }
+
+        val now = SystemClock.elapsedRealtime()
+        val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
+        val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
+
+        if (activeApp.isNotBlank() && activeApp != applicationName) {
+            pauseActiveApp(activeApp, activeStart, now)
+        }
+
+        Log.i(TAG, "ping: applicationName=$applicationName")
+        if (!isSelectedApp(applicationName)) {
+            Log.i(TAG, "ping: app is not selected, clearing active session")
+            clearActiveSession(now)
+            showMonitoringNotification()
+            return
+        }
+
+        var elapsedBeforeCurrentSession = getStoredElapsed(applicationName)
+        val lastInactiveAt = getStoredLastInactive(applicationName)
+        var currentSessionStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
+        val continuingCurrentSession = activeApp == applicationName && currentSessionStart > 0L
+
+        if (!continuingCurrentSession) {
+            if (lastInactiveAt > 0L && now - lastInactiveAt > RESET_AFTER_INACTIVE_MS) {
+                Log.i(TAG, "ping: resetting timer for $applicationName after inactivity")
+                elapsedBeforeCurrentSession = 0L
+                setStoredElapsed(applicationName, 0L)
+            }
+            currentSessionStart = now
+            sharedPref.edit()
+                .putString(KEY_ACTIVE_APP, applicationName)
+                .putLong(KEY_ACTIVE_START, currentSessionStart)
+                .remove(lastInactiveKey(applicationName))
+                .apply()
+        }
+
+        val elapsedMillis = elapsedBeforeCurrentSession + (now - currentSessionStart)
+        val timeSeconds = elapsedMillis / 1000
+        val appLabel = getApplicationLabel(applicationName)
+        val builder = NotificationUtils(context).getNotificationBuilder()
+        if (!canPostNotifications()) {
+            Log.i(TAG, "ping: notification permission not available, skipping notify")
+            return
+        }
+        with(NotificationManagerCompat.from(context)) {
+            builder.setContentTitle(context.getString(R.string.tracking_notification_title, appLabel))
+            builder.setContentText(context.getString(R.string.tracking_notification_body, timeSeconds))
+            Log.i(TAG, "ping: posting notification for $appLabel timeSeconds=$timeSeconds")
+            notify(NotificationUtils.NOTIFICATION_ID, builder.build())
+        }
+    }
+
+    fun sendTestNotification() {
+        Log.i(TAG, "sendTestNotification")
+        if (!canPostNotifications()) {
+            Log.i(TAG, "sendTestNotification: notifications unavailable")
+            return
+        }
+        val builder = NotificationUtils(context).getNotificationBuilder()
+            .setContentTitle(context.getString(R.string.test_notification_title))
+            .setContentText(context.getString(R.string.test_notification_body))
+        NotificationManagerCompat.from(context).notify(NotificationUtils.TEST_NOTIFICATION_ID, builder.build())
+        Log.i(TAG, "sendTestNotification: notification posted")
+    }
+
+    fun getSelectedApps(): Set<String> {
+        return sharedPref.getStringSet(KEY_SELECTED_APPS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun isMonitoringEnabled(): Boolean {
+        return sharedPref.getBoolean(KEY_MONITORING_ENABLED, true)
+    }
+
+    fun setMonitoringEnabled(enabled: Boolean) {
+        Log.i(TAG, "setMonitoringEnabled: enabled=$enabled")
+        sharedPref.edit().putBoolean(KEY_MONITORING_ENABLED, enabled).apply()
+    }
+
+    fun addSelectedApp(packageName: String) {
+        Log.i(TAG, "addSelectedApp: package=$packageName")
+        val selectedApps = getSelectedApps().toMutableSet()
+        selectedApps.add(packageName)
+        sharedPref.edit().putStringSet(KEY_SELECTED_APPS, selectedApps).apply()
+    }
+
+    fun removeSelectedApp(packageName: String) {
+        Log.i(TAG, "removeSelectedApp: package=$packageName")
+        val selectedApps = getSelectedApps().toMutableSet()
+        selectedApps.remove(packageName)
+        sharedPref.edit().putStringSet(KEY_SELECTED_APPS, selectedApps).apply()
+
+        val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "")
+        if (activeApp == packageName) {
+            clearActiveSession(SystemClock.elapsedRealtime())
+            cancelTrackingNotification()
+        }
+    }
+
+    fun isSelectedApp(packageName: String): Boolean {
+        return packageName.isNotBlank() && getSelectedApps().contains(packageName)
+    }
+
+    fun clearActiveSession(now: Long = SystemClock.elapsedRealtime()) {
+        val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
+        val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
+        if (activeApp.isNotBlank()) {
+            pauseActiveApp(activeApp, activeStart, now)
+        }
+        Log.i(TAG, "clearActiveSession")
+        sharedPref.edit()
+            .remove(KEY_ACTIVE_APP)
+            .remove(KEY_ACTIVE_START)
+            .apply()
+    }
+
+    fun cancelTrackingNotification() {
+        if (!canPostNotifications()) {
+            Log.i(TAG, "cancelTrackingNotification: notifications unavailable")
+            return
+        }
+        Log.i(TAG, "cancelTrackingNotification: cancel id=${NotificationUtils.NOTIFICATION_ID}")
+        NotificationManagerCompat.from(context).cancel(NotificationUtils.NOTIFICATION_ID)
+    }
+
+    fun showMonitoringNotification() {
+        if (!canPostNotifications()) {
+            Log.i(TAG, "showMonitoringNotification: notifications unavailable")
+            return
+        }
+        Log.i(TAG, "showMonitoringNotification")
+        val builder = NotificationUtils(context).getMonitoringNotification()
+        NotificationManagerCompat.from(context).notify(NotificationUtils.NOTIFICATION_ID, builder)
+    }
+
+    fun getOverlayProgress(packageName: String): Float {
+        val now = SystemClock.elapsedRealtime()
+        val elapsedMillis = getStoredElapsed(packageName) + getActiveSessionElapsed(packageName, now)
+        if (elapsedMillis <= 0L) {
+            return 0f
+        }
+        return (elapsedMillis.toFloat() / OVERLAY_DURATION_MS).coerceIn(0f, 1f)
+    }
+
+    private fun getActiveSessionElapsed(packageName: String, now: Long): Long {
+        val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
+        val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
+        if (activeApp != packageName || activeStart == 0L) {
+            return 0L
+        }
+        return now - activeStart
+    }
+
+    private fun pauseActiveApp(packageName: String, activeStart: Long, now: Long) {
+        if (activeStart == 0L) {
+            return
+        }
+        val elapsed = getStoredElapsed(packageName) + (now - activeStart)
+        Log.i(TAG, "pauseActiveApp: package=$packageName elapsed=$elapsed")
+        sharedPref.edit()
+            .putLong(elapsedKey(packageName), elapsed)
+            .putLong(lastInactiveKey(packageName), now)
+            .remove(KEY_ACTIVE_APP)
+            .remove(KEY_ACTIVE_START)
+            .apply()
+    }
+
+    private fun getStoredElapsed(packageName: String): Long {
+        return sharedPref.getLong(elapsedKey(packageName), 0L)
+    }
+
+    private fun setStoredElapsed(packageName: String, elapsed: Long) {
+        sharedPref.edit().putLong(elapsedKey(packageName), elapsed).apply()
+    }
+
+    private fun getStoredLastInactive(packageName: String): Long {
+        return sharedPref.getLong(lastInactiveKey(packageName), 0L)
+    }
+
+    private fun elapsedKey(packageName: String): String {
+        return "${KEY_ELAPSED_PREFIX}$packageName"
+    }
+
+    private fun lastInactiveKey(packageName: String): String {
+        return "${KEY_LAST_INACTIVE_PREFIX}$packageName"
+    }
+
+    private fun canPostNotifications(): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            Log.i(TAG, "canPostNotifications: disabled by system")
+            return false
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            Log.i(TAG, "canPostNotifications: allowed on pre-33 device")
+            return true
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            "android.permission.POST_NOTIFICATIONS"
+        ) == PackageManager.PERMISSION_GRANTED
+        Log.i(TAG, "canPostNotifications: runtimeGranted=$granted")
+        return granted
+    }
+
+    private fun getApplicationLabel(packageName: String): String {
+        return try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            context.packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    companion object {
+        private const val KEY_ACTIVE_APP = "activeApp"
+        private const val KEY_ACTIVE_START = "activeStart"
+        private const val KEY_SELECTED_APPS = "selectedApps"
+        private const val KEY_MONITORING_ENABLED = "monitoringEnabled"
+        private const val KEY_ELAPSED_PREFIX = "elapsed:"
+        private const val KEY_LAST_INACTIVE_PREFIX = "lastInactive:"
+        private const val OVERLAY_DURATION_MS = 180_000f
+        private const val RESET_AFTER_INACTIVE_MS = 300_000L
     }
 }
