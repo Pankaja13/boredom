@@ -28,8 +28,9 @@ class MonitoringService : Service() {
     private val monitorRunnable = object : Runnable {
         override fun run() {
             if (!store.isMonitoringEnabled()) {
-                Log.i(tag, "monitor tick: monitoring disabled, stopping")
-                stopSelf()
+                hideOverlay()
+                store.showMonitoringNotification()
+                handler.postDelayed(this, MONITOR_INTERVAL_MS)
                 return
             }
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
@@ -54,11 +55,6 @@ class MonitoringService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.i(tag, "onStartCommand: startId=$startId")
-        if (!store.isMonitoringEnabled()) {
-            Log.i(tag, "onStartCommand: monitoring disabled, stopping")
-            stopSelf()
-            return START_NOT_STICKY
-        }
         startForeground(
             NotificationUtils.MONITOR_NOTIFICATION_ID,
             NotificationUtils(this).getMonitoringNotification()
@@ -72,6 +68,7 @@ class MonitoringService : Service() {
         Log.i(tag, "onDestroy")
         handler.removeCallbacks(monitorRunnable)
         hideOverlay()
+        store.clearActiveSession()
         store.cancelTrackingNotification()
         super.onDestroy()
     }

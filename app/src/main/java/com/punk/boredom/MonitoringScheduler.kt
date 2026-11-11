@@ -11,8 +11,4 @@ object MonitoringScheduler {
             Intent(context, MonitoringService::class.java)
         )
     }
-
-    fun stop(context: Context) {
-        context.stopService(Intent(context, MonitoringService::class.java))
-    }
 }

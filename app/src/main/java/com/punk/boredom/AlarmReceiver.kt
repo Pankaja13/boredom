@@ -82,6 +82,13 @@ class NotificationUtils(base: Context) : ContextWrapper(base) {
     }
 
     fun getMonitoringNotification(): android.app.Notification {
+        val store = Store(this)
+        if (!store.isMonitoringEnabled()) {
+            return getNotificationBuilder()
+                .setContentTitle(getString(R.string.snooze_notification_title))
+                .setContentText(store.getSnoozeStatus())
+                .build()
+        }
         return getNotificationBuilder()
             .setContentTitle(getString(R.string.monitoring_notification_title))
             .setContentText(getString(R.string.monitoring_notification_body))

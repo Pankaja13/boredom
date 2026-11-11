@@ -10,15 +10,19 @@ import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
 import android.provider.Settings.EXTRA_APP_PACKAGE
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.InputType
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.EditText
 import android.widget.ListView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +42,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var store: Store
     private var trackedAppSearchQuery = ""
     private var notificationPermissionRequested = false
-    private var suppressMonitoringToggleCallback = false
+    private val snoozeHandler = Handler(Looper.getMainLooper())
+    private val refreshSnooze = object : Runnable {
+        override fun run() {
+            updateSnoozeState()
+            snoozeHandler.postDelayed(this, 1000L)
+        }
+    }
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             Log.i(TAG, "notification permission result: granted=$it")
@@ -56,9 +66,6 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         Log.i(TAG, "onCreate")
         setupUi()
-        if (store.isMonitoringEnabled()) {
-            MonitoringScheduler.schedule(context)
-        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -95,12 +102,16 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         Log.i(TAG, "onResume")
         updatePermissionState()
-        updateMonitoringToggle()
+        snoozeHandler.removeCallbacks(refreshSnooze)
+        snoozeHandler.post(refreshSnooze)
         renderAppList()
-        if (store.isMonitoringEnabled()) {
-            MonitoringScheduler.schedule(context)
-        }
+        MonitoringScheduler.schedule(context)
         maybeRequestNotificationPermission()
+    }
+
+    override fun onPause() {
+        snoozeHandler.removeCallbacks(refreshSnooze)
+        super.onPause()
     }
 
     private fun setupUi() {
@@ -139,31 +150,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
-        binding.content.monitoringToggle.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressMonitoringToggleCallback) {
-                return@setOnCheckedChangeListener
-            }
-            Log.i(TAG, "monitoring toggle changed: enabled=$isChecked")
-            store.setMonitoringEnabled(isChecked)
-            if (isChecked) {
-                MonitoringScheduler.schedule(context)
-            } else {
-                store.clearActiveSession()
-                store.cancelTrackingNotification()
-                MonitoringScheduler.stop(context)
-            }
-            updatePermissionState()
+        binding.content.snoozeButton.setOnClickListener { showSnoozeDialog() }
+        binding.content.resumeMonitoringButton.setOnClickListener {
+            store.resumeMonitoring()
+            MonitoringScheduler.schedule(context)
+            updateSnoozeState()
         }
         Log.i(TAG, "UI listeners attached")
     }
 
     private fun updatePermissionState() {
-        if (!store.isMonitoringEnabled()) {
-            binding.content.permissionStatus.text = getString(R.string.monitoring_disabled)
-            binding.content.usageAccessButton.isEnabled = false
-            binding.content.overlayAccessButton.isEnabled = false
-            return
-        }
         val hasUsageAccess = hasUsageStatsPermission()
         val hasNotificationAccess = hasNotificationPermission()
         val hasOverlayAccess = hasOverlayAccess()
@@ -184,10 +180,42 @@ class MainActivity : AppCompatActivity() {
         binding.content.overlayAccessButton.isEnabled = !hasOverlayAccess
     }
 
-    private fun updateMonitoringToggle() {
-        suppressMonitoringToggleCallback = true
-        binding.content.monitoringToggle.isChecked = store.isMonitoringEnabled()
-        suppressMonitoringToggleCallback = false
+    private fun updateSnoozeState() {
+        val snoozed = !store.isMonitoringEnabled()
+        binding.content.monitoringStatus.text = if (snoozed) store.getSnoozeStatus()
+            else getString(R.string.monitoring_active)
+        binding.content.resumeMonitoringButton.visibility = if (snoozed) View.VISIBLE else View.GONE
+    }
+
+    private fun showSnoozeDialog() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = getString(R.string.snooze_duration_hint)
+            contentDescription = hint
+            setSingleLine()
+            setText(store.getSnoozeDurationMinutes().toString())
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.snooze_duration_title)
+            .setView(input)
+            .setPositiveButton(R.string.snooze_confirm, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val minutes = input.text.toString().trim().toIntOrNull()
+                if (minutes == null || minutes !in 1..Store.MAX_SNOOZE_MINUTES) {
+                    input.error = getString(R.string.snooze_duration_error)
+                } else {
+                    store.snoozeMonitoring(minutes)
+                    MonitoringScheduler.schedule(context)
+                    updateSnoozeState()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun maybeRequestNotificationPermission() {

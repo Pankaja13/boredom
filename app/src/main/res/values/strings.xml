@@ -6,8 +6,15 @@
     <string name="usage_access_required">Usage access is required for app monitoring.</string>
     <string name="notification_access_required">Notification access is required to show tracking status.</string>
     <string name="overlay_access_required">Overlay access is required for the screen overlay.</string>
-    <string name="monitoring_disabled">Monitoring is disabled.</string>
-    <string name="monitoring_toggle_label">Enable monitoring</string>
+    <string name="monitoring_active">Monitoring is active.</string>
+    <string name="monitoring_snoozed">Monitoring resumes in %1$d:%2$02d.</string>
+    <string name="snooze_monitoring">Snooze monitoring</string>
+    <string name="resume_monitoring">Resume now</string>
+    <string name="snooze_duration_title">Snooze duration</string>
+    <string name="snooze_duration_hint">Minutes (1–1440)</string>
+    <string name="snooze_duration_error">Enter a whole number from 1 to 1440.</string>
+    <string name="snooze_confirm">Snooze</string>
+    <string name="snooze_notification_title">Monitoring snoozed</string>
     <string name="permissions_ready">Usage access, notifications, and overlay are enabled.</string>
     <string name="test_notification">Test notification</string>
     <string name="notification_settings">Notification settings</string>

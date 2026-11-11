@@ -8,7 +8,10 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 
-class Store(private val context: Context){
+class Store(
+    private val context: Context,
+    private val currentTimeMillis: () -> Long = { System.currentTimeMillis() }
+) {
     private val TAG = "Store"
     private val sharedPref = context.getSharedPreferences("data", Context.MODE_PRIVATE)
 
@@ -87,12 +90,37 @@ class Store(private val context: Context){
     }
 
     fun isMonitoringEnabled(): Boolean {
-        return sharedPref.getBoolean(KEY_MONITORING_ENABLED, true)
+        return getSnoozeRemainingMillis() == 0L
     }
 
-    fun setMonitoringEnabled(enabled: Boolean) {
-        Log.i(TAG, "setMonitoringEnabled: enabled=$enabled")
-        sharedPref.edit().putBoolean(KEY_MONITORING_ENABLED, enabled).apply()
+    fun getSnoozeDurationMinutes(): Int {
+        return sharedPref.getInt(KEY_SNOOZE_DURATION, DEFAULT_SNOOZE_MINUTES)
+            .coerceIn(1, MAX_SNOOZE_MINUTES)
+    }
+
+    fun getSnoozeRemainingMillis(): Long {
+        // Wall time lets an outstanding snooze survive process death and reboot.
+        return (sharedPref.getLong(KEY_SNOOZE_UNTIL, 0L) - currentTimeMillis())
+            .coerceAtLeast(0L)
+    }
+
+    fun snoozeMonitoring(minutes: Int) {
+        require(minutes in 1..MAX_SNOOZE_MINUTES)
+        clearActiveSession()
+        sharedPref.edit()
+            .putInt(KEY_SNOOZE_DURATION, minutes)
+            .putLong(KEY_SNOOZE_UNTIL, currentTimeMillis() + minutes * 60_000L)
+            .remove("monitoringEnabled")
+            .apply()
+    }
+
+    fun resumeMonitoring() {
+        sharedPref.edit().remove(KEY_SNOOZE_UNTIL).remove("monitoringEnabled").apply()
+    }
+
+    fun getSnoozeStatus(): String {
+        val seconds = (getSnoozeRemainingMillis() + 999L) / 1000L
+        return context.getString(R.string.monitoring_snoozed, seconds / 60, seconds % 60)
     }
 
     fun addSelectedApp(packageName: String) {
@@ -233,7 +261,10 @@ class Store(private val context: Context){
         private const val KEY_ACTIVE_APP = "activeApp"
         private const val KEY_ACTIVE_START = "activeStart"
         private const val KEY_SELECTED_APPS = "selectedApps"
-        private const val KEY_MONITORING_ENABLED = "monitoringEnabled"
+        private const val KEY_SNOOZE_DURATION = "snoozeDurationMinutes"
+        private const val KEY_SNOOZE_UNTIL = "snoozeUntil"
+        const val DEFAULT_SNOOZE_MINUTES = 15
+        const val MAX_SNOOZE_MINUTES = 1440
         private const val KEY_ELAPSED_PREFIX = "elapsed:"
         private const val KEY_LAST_INACTIVE_PREFIX = "lastInactive:"
         private const val OVERLAY_DURATION_MS = 180_000f
