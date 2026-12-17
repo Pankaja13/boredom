@@ -1,6 +1,19 @@
 <resources>
     <string name="app_name">boredom</string>
     <string name="action_settings">Settings</string>
+    <string name="overlay_settings_title">Screen overlay</string>
+    <string name="overlay_settings_description">Changes apply to all tracked apps. Existing usage time is kept.</string>
+    <string name="overlay_duration_label">Time to full coverage (seconds)</string>
+    <string name="overlay_duration_hint">1–86400 seconds</string>
+    <string name="overlay_duration_error">Enter a whole number from 1 to 86400 seconds.</string>
+    <string name="overlay_opacity_label">Black overlay opacity</string>
+    <string name="overlay_opacity_value">%1$d%% opacity</string>
+    <string name="overlay_opacity_help" formatted="false">0% is transparent. 100% is solid black.</string>
+    <string name="overlay_touch_behavior">Above %1$d%% opacity, the covered area blocks taps. At or below this level, taps pass through.</string>
+    <string name="overlay_touch_passthrough">Taps pass through the overlay.</string>
+    <string name="overlay_preview_label">Opacity preview</string>
+    <string name="overlay_preview_text">Your app content</string>
+    <string name="save_settings">Save</string>
     <string name="grant_usage_access">Grant usage access</string>
     <string name="grant_overlay_access">Grant overlay access</string>
     <string name="usage_access_required">Usage access is required for app monitoring.</string>

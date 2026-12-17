@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_settings -> {
                 Log.i(TAG, "menu: settings tapped")
-                openNotificationSettings()
+                startActivity(Intent(this, SettingsActivity::class.java))
                 true
             }
             else -> super.onOptionsItemSelected(item)

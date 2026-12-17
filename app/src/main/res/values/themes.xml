@@ -11,6 +11,7 @@
         <item name="colorOnSecondary">@color/black</item>
         <!-- Status bar color. -->
         <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
+        <item name="actionBarStyle">@style/Widget.Boredom.ActionBar</item>
         <!-- Customize your theme here. -->
     </style>
 
@@ -22,4 +23,8 @@
     <style name="Theme.Boredom.AppBarOverlay" parent="ThemeOverlay.AppCompat.Dark.ActionBar" />
 
     <style name="Theme.Boredom.PopupOverlay" parent="ThemeOverlay.AppCompat.Light" />
+
+    <style name="Widget.Boredom.ActionBar" parent="Widget.MaterialComponents.ActionBar.Primary">
+        <item name="background">@color/toolbar_background</item>
+    </style>
 </resources>

@@ -123,6 +123,24 @@ class Store(
         return context.getString(R.string.monitoring_snoozed, seconds / 60, seconds % 60)
     }
 
+    fun getOverlayDurationSeconds(): Int {
+        return sharedPref.getInt(KEY_OVERLAY_DURATION, DEFAULT_OVERLAY_DURATION_SECONDS)
+            .coerceIn(1, MAX_OVERLAY_DURATION_SECONDS)
+    }
+
+    fun getOverlayOpacityPercent(): Int {
+        return sharedPref.getInt(KEY_OVERLAY_OPACITY, 100).coerceIn(0, 100)
+    }
+
+    fun setOverlaySettings(durationSeconds: Int, opacityPercent: Int) {
+        require(durationSeconds in 1..MAX_OVERLAY_DURATION_SECONDS)
+        require(opacityPercent in 0..100)
+        sharedPref.edit()
+            .putInt(KEY_OVERLAY_DURATION, durationSeconds)
+            .putInt(KEY_OVERLAY_OPACITY, opacityPercent)
+            .apply()
+    }
+
     fun addSelectedApp(packageName: String) {
         Log.i(TAG, "addSelectedApp: package=$packageName")
         val selectedApps = getSelectedApps().toMutableSet()
@@ -185,7 +203,8 @@ class Store(
         if (elapsedMillis <= 0L) {
             return 0f
         }
-        return (elapsedMillis.toFloat() / OVERLAY_DURATION_MS).coerceIn(0f, 1f)
+        val durationMillis = getOverlayDurationSeconds() * 1000L
+        return (elapsedMillis.toFloat() / durationMillis).coerceIn(0f, 1f)
     }
 
     private fun getActiveSessionElapsed(packageName: String, now: Long): Long {
@@ -267,7 +286,10 @@ class Store(
         const val MAX_SNOOZE_MINUTES = 1440
         private const val KEY_ELAPSED_PREFIX = "elapsed:"
         private const val KEY_LAST_INACTIVE_PREFIX = "lastInactive:"
-        private const val OVERLAY_DURATION_MS = 180_000f
+        private const val KEY_OVERLAY_DURATION = "overlayDurationSeconds"
+        private const val KEY_OVERLAY_OPACITY = "overlayOpacityPercent"
+        const val DEFAULT_OVERLAY_DURATION_SECONDS = 180
+        const val MAX_OVERLAY_DURATION_SECONDS = 86400
         private const val RESET_AFTER_INACTIVE_MS = 300_000L
     }
 }
