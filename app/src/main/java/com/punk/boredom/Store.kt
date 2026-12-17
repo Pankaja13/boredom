@@ -10,18 +10,45 @@ import androidx.core.app.NotificationManagerCompat
 
 class Store(
     private val context: Context,
-    private val currentTimeMillis: () -> Long = { System.currentTimeMillis() }
+    private val currentTimeMillis: () -> Long = { System.currentTimeMillis() },
+    private val elapsedRealtimeMillis: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private val TAG = "Store"
     private val sharedPref = context.getSharedPreferences("data", Context.MODE_PRIVATE)
 
-    fun ping(applicationName: String) {
+    internal fun ping(applicationName: String): Boolean {
         if (!isMonitoringEnabled()) {
             Log.i(TAG, "ping: monitoring disabled")
-            return
+            return false
         }
 
-        val now = SystemClock.elapsedRealtime()
+        val elapsedMillis = trackForegroundApp(applicationName)
+        if (elapsedMillis == null) {
+            showMonitoringNotification()
+            return false
+        }
+
+        val timeSeconds = elapsedMillis / 1000
+        val appLabel = getApplicationLabel(applicationName)
+        val builder = NotificationUtils(context).getNotificationBuilder()
+        if (!canPostNotifications()) {
+            Log.i(TAG, "ping: notification permission not available, skipping notify")
+            return true
+        }
+        with(NotificationManagerCompat.from(context)) {
+            builder.setContentTitle(context.getString(R.string.tracking_notification_title, appLabel))
+            builder.setContentText(context.getString(R.string.tracking_notification_body, timeSeconds))
+            Log.i(TAG, "ping: posting notification for $appLabel timeSeconds=$timeSeconds")
+            notify(NotificationUtils.NOTIFICATION_ID, builder.build())
+        }
+        return true
+    }
+
+    // Null means there is no active tracked session. A newly started session can be at zero.
+    internal fun trackForegroundApp(applicationName: String): Long? {
+        if (!isMonitoringEnabled()) return null
+        val now = elapsedRealtimeMillis()
+        recoverInterruptedSession(now)
         val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
         val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
 
@@ -31,10 +58,8 @@ class Store(
 
         Log.i(TAG, "ping: applicationName=$applicationName")
         if (!isSelectedApp(applicationName)) {
-            Log.i(TAG, "ping: app is not selected, clearing active session")
             clearActiveSession(now)
-            showMonitoringNotification()
-            return
+            return null
         }
 
         var elapsedBeforeCurrentSession = getStoredElapsed(applicationName)
@@ -56,20 +81,8 @@ class Store(
                 .apply()
         }
 
-        val elapsedMillis = elapsedBeforeCurrentSession + (now - currentSessionStart)
-        val timeSeconds = elapsedMillis / 1000
-        val appLabel = getApplicationLabel(applicationName)
-        val builder = NotificationUtils(context).getNotificationBuilder()
-        if (!canPostNotifications()) {
-            Log.i(TAG, "ping: notification permission not available, skipping notify")
-            return
-        }
-        with(NotificationManagerCompat.from(context)) {
-            builder.setContentTitle(context.getString(R.string.tracking_notification_title, appLabel))
-            builder.setContentText(context.getString(R.string.tracking_notification_body, timeSeconds))
-            Log.i(TAG, "ping: posting notification for $appLabel timeSeconds=$timeSeconds")
-            notify(NotificationUtils.NOTIFICATION_ID, builder.build())
-        }
+        recordObservation(now)
+        return elapsedBeforeCurrentSession + (now - currentSessionStart)
     }
 
     fun sendTestNotification() {
@@ -156,7 +169,7 @@ class Store(
 
         val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "")
         if (activeApp == packageName) {
-            clearActiveSession(SystemClock.elapsedRealtime())
+            clearActiveSession()
             cancelTrackingNotification()
         }
     }
@@ -165,7 +178,8 @@ class Store(
         return packageName.isNotBlank() && getSelectedApps().contains(packageName)
     }
 
-    fun clearActiveSession(now: Long = SystemClock.elapsedRealtime()) {
+    fun clearActiveSession(now: Long = elapsedRealtimeMillis()) {
+        recoverInterruptedSession(now)
         val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
         val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
         if (activeApp.isNotBlank()) {
@@ -175,6 +189,7 @@ class Store(
         sharedPref.edit()
             .remove(KEY_ACTIVE_APP)
             .remove(KEY_ACTIVE_START)
+            .putLong(KEY_LAST_OBSERVED, now)
             .apply()
     }
 
@@ -198,7 +213,13 @@ class Store(
     }
 
     fun getOverlayProgress(packageName: String): Float {
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedRealtimeMillis()
+        recoverInterruptedSession(now)
+        val lastInactiveAt = getStoredLastInactive(packageName)
+        if (lastInactiveAt > 0L && now - lastInactiveAt > RESET_AFTER_INACTIVE_MS) {
+            sharedPref.edit().remove(elapsedKey(packageName)).remove(lastInactiveKey(packageName)).apply()
+            return 0f
+        }
         val elapsedMillis = getStoredElapsed(packageName) + getActiveSessionElapsed(packageName, now)
         if (elapsedMillis <= 0L) {
             return 0f
@@ -213,14 +234,14 @@ class Store(
         if (activeApp != packageName || activeStart == 0L) {
             return 0L
         }
-        return now - activeStart
+        return (now - activeStart).coerceAtLeast(0L)
     }
 
     private fun pauseActiveApp(packageName: String, activeStart: Long, now: Long) {
         if (activeStart == 0L) {
             return
         }
-        val elapsed = getStoredElapsed(packageName) + (now - activeStart)
+        val elapsed = getStoredElapsed(packageName) + (now - activeStart).coerceAtLeast(0L)
         Log.i(TAG, "pauseActiveApp: package=$packageName elapsed=$elapsed")
         sharedPref.edit()
             .putLong(elapsedKey(packageName), elapsed)
@@ -232,6 +253,36 @@ class Store(
 
     private fun getStoredElapsed(packageName: String): Long {
         return sharedPref.getLong(elapsedKey(packageName), 0L)
+    }
+
+    fun resetUsageSessions() {
+        val editor = sharedPref.edit()
+        sharedPref.all.keys.filter {
+            it == KEY_ACTIVE_APP || it == KEY_ACTIVE_START || it == KEY_LAST_OBSERVED ||
+                it.startsWith(KEY_ELAPSED_PREFIX) || it.startsWith(KEY_LAST_INACTIVE_PREFIX)
+        }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
+    private fun recordObservation(now: Long) {
+        sharedPref.edit().putLong(KEY_LAST_OBSERVED, now).apply()
+    }
+
+    private fun recoverInterruptedSession(now: Long) {
+        val lastObserved = sharedPref.getLong(KEY_LAST_OBSERVED, 0L)
+        val activeStart = sharedPref.getLong(KEY_ACTIVE_START, 0L)
+        if (lastObserved > now || activeStart > now || sharedPref.all.any {
+                it.key.startsWith(KEY_LAST_INACTIVE_PREFIX) && (it.value as? Long ?: 0L) > now
+            }) {
+            // elapsedRealtime timestamps from a previous boot cannot be reused.
+            resetUsageSessions()
+            return
+        }
+        val activeApp = sharedPref.getString(KEY_ACTIVE_APP, "").orEmpty()
+        if (activeApp.isNotBlank() && lastObserved > 0L && now - lastObserved > MAX_UNOBSERVED_GAP_MS) {
+            // A suspended/killed service cannot count the unobserved interval as usage.
+            pauseActiveApp(activeApp, activeStart, lastObserved)
+        }
     }
 
     private fun setStoredElapsed(packageName: String, elapsed: Long) {
@@ -279,6 +330,7 @@ class Store(
     companion object {
         private const val KEY_ACTIVE_APP = "activeApp"
         private const val KEY_ACTIVE_START = "activeStart"
+        private const val KEY_LAST_OBSERVED = "lastObservedElapsed"
         private const val KEY_SELECTED_APPS = "selectedApps"
         private const val KEY_SNOOZE_DURATION = "snoozeDurationMinutes"
         private const val KEY_SNOOZE_UNTIL = "snoozeUntil"
@@ -291,5 +343,6 @@ class Store(
         const val DEFAULT_OVERLAY_DURATION_SECONDS = 180
         const val MAX_OVERLAY_DURATION_SECONDS = 86400
         private const val RESET_AFTER_INACTIVE_MS = 300_000L
+        private const val MAX_UNOBSERVED_GAP_MS = 10_000L
     }
 }

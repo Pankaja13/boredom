@@ -1,8 +1,11 @@
 package com.punk.boredom
 
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Context.POWER_SERVICE
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -15,6 +18,15 @@ class MonitoringService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var store: Store
     private lateinit var overlay: ScreenOverlay
+    private lateinit var usageStats: UsageStats
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                store.clearActiveSession()
+                overlay.hide()
+            }
+        }
+    }
 
     private val monitorRunnable = object : Runnable {
         override fun run() {
@@ -26,13 +38,16 @@ class MonitoringService : Service() {
             }
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
             val currentAppName = if (powerManager.isInteractive) {
-                UsageStats(this@MonitoringService).getCurrentApplication()
+                usageStats.getCurrentApplication()
             } else {
                 ""
             }
             Log.i(tag, "monitor tick: currentAppName=$currentAppName")
-            store.ping(currentAppName)
-            updateOverlay(currentAppName)
+            if (store.ping(currentAppName)) {
+                updateOverlay(currentAppName)
+            } else {
+                overlay.hide()
+            }
             handler.postDelayed(this, MONITOR_INTERVAL_MS)
         }
     }
@@ -41,6 +56,8 @@ class MonitoringService : Service() {
         super.onCreate()
         store = Store(this)
         overlay = ScreenOverlay(this)
+        usageStats = UsageStats(this)
+        registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
         Log.i(tag, "onCreate")
     }
 
@@ -58,6 +75,7 @@ class MonitoringService : Service() {
     override fun onDestroy() {
         Log.i(tag, "onDestroy")
         handler.removeCallbacks(monitorRunnable)
+        unregisterReceiver(screenReceiver)
         overlay.hide()
         store.clearActiveSession()
         store.cancelTrackingNotification()
@@ -67,16 +85,6 @@ class MonitoringService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun updateOverlay(currentAppName: String) {
-        if (currentAppName.isBlank()) {
-            Log.i(tag, "updateOverlay: no active app, hiding overlay")
-            overlay.hide()
-            return
-        }
-        if (!store.isSelectedApp(currentAppName)) {
-            Log.i(tag, "updateOverlay: app not tracked, hiding overlay")
-            overlay.hide()
-            return
-        }
         if (!hasOverlayAccess()) {
             Log.i(tag, "updateOverlay: overlay permission missing")
             overlay.hide()

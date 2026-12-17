@@ -33,7 +33,7 @@ class MonitoringSnoozeTest {
         preferences.edit().clear().commit()
     }
 
-    private fun store() = Store(context) { now }
+    private fun store() = Store(context, currentTimeMillis = { now })
 
     @Test
     fun defaultsToFifteenMinutesAndMonitoringActive() {

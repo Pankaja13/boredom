@@ -11,6 +11,7 @@ class BootReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, _intent: Intent) {
         Log.i(TAG, "onReceiveSpecial: intent ${_intent.action}")
         if (_intent.action == "android.intent.action.BOOT_COMPLETED") {
+            Store(context).resetUsageSessions()
             Log.i(TAG, "onReceive: starting monitoring service")
             MonitoringScheduler.schedule(context)
         }
